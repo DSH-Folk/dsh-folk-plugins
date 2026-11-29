@@ -162,6 +162,76 @@ class BrowserBridgeExtension : DshExtension {
         }
         
         function fail(msg) { console.error('dsh-browser: ' + msg); process.exit(1); }
+
+        /** 读 fs-bridge.json；文件不存在或内容坏了返回 null。 */
+        function readCfg() {
+          try {
+            if (!fs.existsSync(CFG)) return null;
+            return JSON.parse(fs.readFileSync(CFG, 'utf8'));
+          } catch (e) { return null; }
+        }
+
+        /**
+         * 从内核的 unix socket 表里读**当前真实存在**的 WebView 调试 socket 名。
+         *
+         * 为什么读 /proc/net/unix 而不是推算 pid：
+         *  - socket 名形如 webview_devtools_remote_<pid>，这个 pid 是**宿主 App 进程**的，
+         *    而容器里的 process.pid 是容器内视角的，两者无关，猜不出来。
+         *  - /proc/net/unix 是内核维护的 socket 表，里面列出的名字就是**活着的 socket 本身**。
+         *    这是真实值，不是推算。
+         *  - 容器由 proot 启动、不隔离 PID 命名空间（宿主 DshRuntime 的注释也这么写：
+         *    「proot 不隔离 PID，容器内 /proc 看到宿主全部进程」），所以容器内能看到它。
+         *
+         * 读不到（权限或 SELinux 限制）就返回空数组 —— 调用方据此**不写文件**。
+         */
+        function liveWebviewSockets() {
+          const out = [];
+          try {
+            const text = fs.readFileSync('/proc/net/unix', 'utf8');
+            const lines = text.split('\n');
+            for (let i = 0; i < lines.length; i++) {
+              const m = lines[i].match(/webview_devtools_remote_\d+/);
+              if (m && out.indexOf(m[0]) < 0) out.push(m[0]);
+            }
+          } catch (e) { /* 读不到就当作不知道 */ }
+          return out;
+        }
+
+        /**
+         * 把 fs-bridge.json 里的 webviewSocket 校正成**当前真实**的 socket 名。
+         *
+         * ## 为什么需要这一步
+         *
+         * 宿主写这个文件时取的是 SharedPreferences 里记下的 socket 名，而那个名字是上一次
+         * WebView 创建时写进去的（DshWebUiActivity 的 setWebviewDebugSocket）。App 重启后
+         * 宿主进程 pid 变了，prefs 里却还是旧 pid —— 容器按旧名字去连，连不上，报的却是
+         * 「调试通道没有开启」，与真实原因毫无关系。
+         *
+         * ## 什么时候**不**写
+         *
+         *  - 拿不到真实值（/proc/net/unix 读不到，或里面没有任何 webview socket）：
+         *    写一个猜的 pid 比留一个旧的更糟 —— 下一次排查会从错误的地方开始。
+         *  - 找到多个候选（设备上不止一个开着调试的 WebView 进程）：判不出哪个属于本应用。
+         *  - 与文件里已经一致。
+         *
+         * @return 本次看到的真实 socket 列表（空数组 = 没拿到）
+         */
+        function refreshSocketPid() {
+          const live = liveWebviewSockets();
+          if (live.length !== 1) return live;   // 0 个：不知道；多个：判不出
+          const cfg = readCfg();
+          if (!cfg) return live;                // 文件都没有，交给上层报「没开启」
+          const real = live[0];
+          if (cfg.webviewSocket === real) return live;
+          // 只改 webviewSocket，port / token 原样带过去 —— 那两个是宿主写的，
+          // 重写整个对象时漏掉它们会把文件桥一起弄坏。
+          cfg.webviewSocket = real;
+          try {
+            fs.writeFileSync(CFG, JSON.stringify(cfg));
+            console.error('dsh-browser: 已把 fs-bridge.json 的 webviewSocket 校正为 ' + real);
+          } catch (e) { /* 写不了就算了，不影响本次使用 */ }
+          return live;
+        }
         
         const argv = process.argv.slice(2);
         if (argv.length === 0 || argv[0] === '-h' || argv[0] === '--help') { usage(); process.exit(argv.length ? 0 : 1); }
@@ -174,11 +244,27 @@ class BrowserBridgeExtension : DshExtension {
         }
         
         if (!endpoint) {
+          // 每次进程启动先校正一次 socket 名（见 refreshSocketPid 的 KDoc）。
+          //
+          // 放在这里、而不是每个子命令各自调用：所有需要 socket 的路径都从这一处过，
+          // 而且只有真的要用 socket 时才去读 /proc（用 --endpoint 的调用完全不受影响）。
+          const live = refreshSocketPid();
+
           let socket = '';
-          try {
-            if (fs.existsSync(CFG)) socket = JSON.parse(fs.readFileSync(CFG, 'utf8')).webviewSocket || '';
-          } catch (e) { /* 配置坏了就当作没开 */ }
+          const cfg = readCfg();
+          if (cfg) socket = cfg.webviewSocket || '';
+
           if (!socket) {
+            // 分两种情形报错：/proc 里明明有 socket，说明调试通道是开着的，
+            // 只是 fs-bridge.json 里没记下来（宿主还没写、或写的时候通道还没开）。
+            // 这时说「没开启」是错的，会把人引到设置页去白找一圈。
+            if (live.length > 0) {
+              fail('fs-bridge.json 里没有 socket 记录，但系统里检测到 ' + live.length +
+                   ' 个调试 socket（' + live.join(', ') + '）。\n' +
+                   '可以先用 --endpoint 配合转发：\n' +
+                   '  adb forward tcp:9222 localabstract:' + live[0] + '\n' +
+                   '  dsh-browser ... --endpoint http://127.0.0.1:9222');
+            }
             fail('WebView 调试通道没有开启。请在应用设置里打开它，或用 --endpoint 指定 adb forward 的地址。');
           }
           // 抽象 socket 不能直接 HTTP 访问，必须经 adb forward。
@@ -200,10 +286,68 @@ class BrowserBridgeExtension : DshExtension {
          * 只支持：客户端发起、文本帧、无分片、payload < 64KB。CDP 的单条响应
          * 基本都在这个范围内；截屏 base64 可能超，所以 shot 走的是分片读取。
          */
+        /** CDP 无响应的等待上限。超时就主动断开并报错，绝不无限挂着。 */
+        const CDP_TIMEOUT_MS = 30000;
+
+        /**
+         * 处理一条 id=1 的 CDP 响应：有 error 就 reject，否则 resolve(result)。
+         *
+         * ## 为什么必须显式检查 msg.error
+         *
+         * CDP 把**协议级错误**放在响应的 error 字段里，而不是用 WebSocket 层错误：
+         *   { id: 1, error: { code: -32601, message: "'Foo.bar' wasn't found" } }
+         * 这类错误的来源是方法名拼错、参数类型不对、域没启用 —— 都是用户会真的踩到的。
+         *
+         * 以前这里直接 `resolve(msg.result || {})`：error 被丢掉，result 是 undefined 于是
+         * 变成 {}，调用方拿到一个空对象，按「成功但结果为空」继续走。于是 `eval` 打印
+         * [无返回值: unknown]、`shot` 报「截屏返回空」—— 真正的原因（方法不存在、参数错）
+         * 被彻底掩盖，用户完全无从下手。
+         *
+         * code 与 message 都要带上：那是用户唯一能拿去搜索/反馈的东西。
+         */
+        function cdpResult(msg) {
+          if (msg.error) {
+            const code = (msg.error.code === undefined || msg.error.code === null) ? '?' : msg.error.code;
+            const text = msg.error.message || JSON.stringify(msg.error);
+            return { ok: false, error: new Error('CDP 协议错误 [' + code + ']：' + text) };
+          }
+          return { ok: true, result: msg.result || {} };
+        }
+
         function cdp(wsUrl, method, params) {
           return new Promise(function (resolve, reject) {
             const u = new URL(wsUrl);
             const key = require('crypto').randomBytes(16).toString('base64');
+            // 超时兜底。
+            //
+            // ## 为什么必须有
+            //
+            // 没有它的时候：WebView 卡死、或调试通道被系统关掉，这个 Promise 既不 resolve
+            // 也不 reject —— 进程一直挂着，CLI 永远不退出。用户看到的是「命令跑着不动」，
+            // 没有任何错误信息，也无从判断该去查什么。
+            //
+            // ## 为什么从请求发起时就开始计时（而不是 upgrade 之后）
+            //
+            // 握手阶段同样会挂：TCP 连上了但对端不完成 HTTP Upgrade，'upgrade' 事件永远不来。
+            // 只给 socket 设超时的话，这种「握手挂住」的情况完全不受保护。
+            let timer = null;
+            let settled = false;
+            let liveSocket = null;
+            const settle = function (fn, arg) {
+              if (settled) return;
+              settled = true;
+              if (timer) { clearTimeout(timer); timer = null; }
+              fn(arg);
+            };
+            timer = setTimeout(function () {
+              // 主动销毁：光 reject 不够 —— req 与 socket 还开着，node 的事件循环
+              // 不会退出，进程照样挂在那儿。
+              try { if (liveSocket) liveSocket.destroy(); } catch (e) { }
+              try { req.destroy(); } catch (e) { }
+              settle(reject, new Error(
+                'CDP 无响应（' + (CDP_TIMEOUT_MS / 1000) + ' 秒超时）：可能是页面卡死，' +
+                '或 WebView 调试通道被关闭。可以重试，或在应用里重新打开调试通道。'));
+            }, CDP_TIMEOUT_MS);
             const req = http.request({
               host: u.hostname, port: u.port || 80, path: u.pathname + (u.search || ''),
               headers: {
@@ -212,6 +356,9 @@ class BrowserBridgeExtension : DshExtension {
               },
             });
             req.on('upgrade', function (res, socket) {
+              // 记下来：超时处理要用它主动断开，否则只 reject 不关连接，
+              // 事件循环仍被占着，进程不会退出。
+              liveSocket = socket;
               let buf = Buffer.alloc(0);
               let done = false;
               const send = function (obj) {
@@ -256,7 +403,7 @@ class BrowserBridgeExtension : DshExtension {
                   if (buf.length < off + len) return;
                   const data = buf.slice(off, off + len);
                   buf = buf.slice(off + len);
-                  if (opcode === 0x8) { if (!done) { done = true; reject(new Error('WebSocket 被关闭')); } return; }
+                  if (opcode === 0x8) { if (!done) { done = true; settle(reject, new Error('WebSocket 被关闭')); } return; }
                   // ping：按协议要回 pong，否则某些实现对端会主动断开。
                   // 这里只需要活到收完一条响应，回一个空 pong 就够。
                   if (opcode === 0x9) {
@@ -293,33 +440,69 @@ class BrowserBridgeExtension : DshExtension {
                     if (wholeOp !== 0x1) continue;
                     let msg2;
                     try { msg2 = JSON.parse(whole.toString('utf8')); } catch (e) { continue; }
-                    if (msg2.id === 1) { done = true; socket.end(); resolve(msg2.result || {}); }
+                    if (msg2.id === 1) {
+                      done = true; socket.end();
+                      const r2 = cdpResult(msg2);
+                      if (r2.ok) settle(resolve, r2.result); else settle(reject, r2.error);
+                    }
                     continue;
                   } else {
                     continue;   // 其他控制帧（0xB/0xC 等）忽略
                   }
                   let msg;
                   try { msg = JSON.parse(data.toString('utf8')); } catch (e) { continue; }
-                  if (msg.id === 1) { done = true; socket.end(); resolve(msg.result || {}); }
+                  if (msg.id === 1) {
+                    done = true; socket.end();
+                    const r1 = cdpResult(msg);
+                    if (r1.ok) settle(resolve, r1.result); else settle(reject, r1.error);
+                  }
                 }
               });
-              socket.on('error', reject);
+              socket.on('error', function (e) { settle(reject, e); });
               send({ id: 1, method: method, params: params });
             });
-            req.on('error', reject);
+            req.on('error', function (e) { settle(reject, e); });
             req.end();
           });
         }
         
+        /**
+         * GET 一个 CDP 的 HTTP 端点（/json/list、/json/version）。
+         *
+         * ## 为什么这里也要超时
+         *
+         * eval / shot 在发 CDP 命令**之前**先要 GET /json/list 拿页面地址。
+         * 只给 cdp() 加超时是不够的：对端不响应时，命令会卡在这个 GET 上，
+         * 根本走不到 cdp()。实测（对一个只接连接不回包的端口）表现为等 28 秒
+         * 才被内核 TCP 超时打断，报的是「socket hang up」—— 用户看不懂，
+         * 而且那 28 秒里没有任何输出。
+         */
         function get(path) {
           return new Promise(function (resolve, reject) {
             const u = new URL(path, endpoint);
+            let settled = false;
+            let timer = null;
+            const settle = function (fn, arg) {
+              if (settled) return;
+              settled = true;
+              if (timer) { clearTimeout(timer); timer = null; }
+              fn(arg);
+            };
             const r = http.get(u, function (res) {
               const chunks = [];
               res.on('data', function (c) { chunks.push(c); });
-              res.on('end', function () { resolve(Buffer.concat(chunks).toString('utf8')); });
+              res.on('end', function () { settle(resolve, Buffer.concat(chunks).toString('utf8')); });
+              res.on('error', function (e) { settle(reject, e); });
             });
-            r.on('error', reject);
+            timer = setTimeout(function () {
+              // destroy 是必须的：只 reject 不关连接，进程会继续等事件循环，
+              // 命令行看起来还是「卡着」。
+              try { r.destroy(); } catch (e) { }
+              settle(reject, new Error(
+                'CDP 无响应（' + (CDP_TIMEOUT_MS / 1000) + ' 秒超时）：连 ' + path +
+                ' 没有回应。可能是页面卡死，或 WebView 调试通道被关闭。'));
+            }, CDP_TIMEOUT_MS);
+            r.on('error', function (e) { settle(reject, e); });
           });
         }
         
