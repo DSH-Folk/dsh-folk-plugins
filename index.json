@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/DSH-Folk/dsh-folk-plugins",
-  "generatedAt": "2026-11-29T08:53:59Z",
+  "generatedAt": "2026-11-29T10:38:09Z",
   "extensions": [
     {
       "id": "dsh-browser-bridge",
@@ -15,7 +15,7 @@
       ],
       "minApi": 1,
       "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-browser-bridge-v1.4.0/dsh-browser-bridge-1.4.0.dshx",
-      "sha256": "65b5c394f33005c2e71a9f1a560952a154ebc92c0bc061553b10c9ebf9895758",
+      "sha256": "252cd4842540bca353d8261a0b276291d291cf39c3e7242e1fb2123843842abe",
       "sizeBytes": 15368
     },
     {
@@ -31,7 +31,7 @@
       ],
       "minApi": 1,
       "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-minimal-shell-v2.2.0/dsh-minimal-shell-2.2.0.dshx",
-      "sha256": "828b84152e33c02f0c50d918088e2e391b4e3844f005bed3c146f3b7d9bb86a6",
+      "sha256": "b5907ce2f6fc832d95aaab5d92cdafe30019030d1b8807c47d99e5439e80fea4",
       "sizeBytes": 192482
     },
     {
