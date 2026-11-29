@@ -19,8 +19,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 源码门禁：在编译之前跑，几秒就能出结果。
+  #
+  # ## 为什么单独一个 job
+  #
+  # 原来这个仓只有"编译"——编译通过不代表能用。浏览器桥就因此静默坏过两次：
+  # 多取一层响应导致 eval 永远 undefined、丢 WebSocket 续帧导致大图截屏永远失败。
+  # 两次都是编译绿、功能死。
+  #
+  # 放在 extensions 之前且 needs 它：门禁挂了就不浪费 matrix 的三次编译。
+  gates:
+    name: 源码门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 跑 tools/check-*.js
+        run: |
+          set -euo pipefail
+          if [ ! -d tools ] || [ -z "$(ls -A tools/check-*.js 2>/dev/null)" ]; then
+            echo "没有门禁脚本，跳过"
+            exit 0
+          fi
+          fail=0
+          for f in tools/check-*.js; do
+            echo "── $f"
+            node "$f" || fail=1
+          done
+          exit $fail
+
   extensions:
     name: ${{ matrix.id }}
+    needs: gates
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

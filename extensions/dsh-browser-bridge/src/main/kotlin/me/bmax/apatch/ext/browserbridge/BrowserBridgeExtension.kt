@@ -339,6 +339,20 @@ class BrowserBridgeExtension : DshExtension {
               if (timer) { clearTimeout(timer); timer = null; }
               fn(arg);
             };
+            // req 必须在 setTimeout **之前**声明。
+            //
+            // 超时回调里要 `req.destroy()`，而 setTimeout 在本行之后注册。虽然定时器
+            // 30 秒后才触发、那时 req 必然已赋值（所以现在能跑），但这依赖的是
+            // 「定时器晚于同步代码」这个隐含时序。一旦有人把超时改到 0、或把这段重排，
+            // 就会变成 TDZ ReferenceError —— 而且是在**超时那一刻**才炸，最难查。
+            // 声明在前就没有这个隐患。
+            const req = http.request({
+              host: u.hostname, port: u.port || 80, path: u.pathname + (u.search || ''),
+              headers: {
+                'Connection': 'Upgrade', 'Upgrade': 'websocket',
+                'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key,
+              },
+            });
             timer = setTimeout(function () {
               // 主动销毁：光 reject 不够 —— req 与 socket 还开着，node 的事件循环
               // 不会退出，进程照样挂在那儿。
@@ -348,13 +362,6 @@ class BrowserBridgeExtension : DshExtension {
                 'CDP 无响应（' + (CDP_TIMEOUT_MS / 1000) + ' 秒超时）：可能是页面卡死，' +
                 '或 WebView 调试通道被关闭。可以重试，或在应用里重新打开调试通道。'));
             }, CDP_TIMEOUT_MS);
-            const req = http.request({
-              host: u.hostname, port: u.port || 80, path: u.pathname + (u.search || ''),
-              headers: {
-                'Connection': 'Upgrade', 'Upgrade': 'websocket',
-                'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key,
-              },
-            });
             req.on('upgrade', function (res, socket) {
               // 记下来：超时处理要用它主动断开，否则只 reject 不关连接，
               // 事件循环仍被占着，进程不会退出。
