@@ -830,7 +830,7 @@ private fun RuntimeSection(
     onWritten: () -> Unit,
 ) {
     val ver = remember { MinimalAdmin.readSetting(seam, SettingsKeys.RUNTIME_VERSION) }
-    val mirror = remember { MinimalAdmin.readSetting(seam, SettingsKeys.MIRROR) }
+    val mirror = remember { MinimalAdmin.readSetting(seam, SettingsKeys.MIRRORS) }
     var verText by remember { mutableStateOf(ver.asString("")) }
 
     Group(
@@ -890,7 +890,7 @@ private fun RuntimeSection(
                             notice(AdminNotice.fail("宿主未开放下载源设置"))
                             return@chip
                         }
-                        MinimalAdmin.writeSetting(seam, SettingsKeys.MIRROR, id).fold(
+                        MinimalAdmin.writeSetting(seam, SettingsKeys.MIRRORS, id).fold(
                             onSuccess = {
                                 notice(AdminNotice.ok("下载源已设为 " + label))
                                 onWritten()
@@ -908,7 +908,7 @@ private fun RuntimeSection(
                             notice(AdminNotice.fail("宿主未开放下载源设置"))
                             return@chip
                         }
-                        MinimalAdmin.writeSetting(seam, SettingsKeys.MIRROR, id).fold(
+                        MinimalAdmin.writeSetting(seam, SettingsKeys.MIRRORS, id).fold(
                             onSuccess = {
                                 notice(AdminNotice.ok("下载源已设为 " + label))
                                 onWritten()

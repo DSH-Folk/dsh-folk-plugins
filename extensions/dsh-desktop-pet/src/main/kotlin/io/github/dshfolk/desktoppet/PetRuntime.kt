@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 /** 聊天记录里的一条。 */
-data class PetChatMessage(val fromUser: Boolean, val text: String)
+internal data class PetChatMessage(val fromUser: Boolean, val text: String)
 
 /**
  * 桌宠的运行时状态：气泡、粒子、聊天、AI 台词池。
@@ -38,7 +38,7 @@ data class PetChatMessage(val fromUser: Boolean, val text: String)
  * @param presetOnly 只用预设词库（对应原版的 presetMode：开了就完全不调模型）
  * @param aiClient 取一个 AI 客户端；返回 null 表示"当前没配好"，此时一律走预设
  */
-class PetRuntime(
+internal class PetRuntime(
     private val lexicon: PetLexicon,
     private val scope: CoroutineScope,
     private val presetOnly: () -> Boolean,
