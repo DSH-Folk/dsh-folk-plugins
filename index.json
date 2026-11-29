@@ -22,11 +22,12 @@
       "id": "dsh-minimal-shell",
       "name": "极简启动壳",
       "version": "2.1.0",
-      "description": "把外壳换成一块极简启动屏（对齐 SillyDroid）：点开自动拉起容器，实时滚动显示启动日志，就绪后自动进入对话。自带悬浮日志气泡与可展开日志面板，以及一个只有必要选项的管理中心。",
+      "description": "把外壳换成一块极简启动屏（对齐 SillyDroid）：点开自动拉起容器，实时滚动显示启动日志，就绪后自动进入对话。扩展 / 插件 / 用户脚本三个管理页与完整设置（端口、运行时、下载源、浏览器、外观、备份）全部在壳内自实现，不再跳宿主页面；另有可拖动、自动贴边的侧边悬浮返回/管理按钮，进了网页也能一键回来。",
       "author": "DSH-Folk",
       "declaredCaps": [
         "ui.shell",
-        "ui.config"
+        "ui.config",
+        "ui.slot"
       ],
       "minApi": 1,
       "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-minimal-shell-v2.1.0/dsh-minimal-shell-2.1.0.dshx",
@@ -36,8 +37,8 @@
     {
       "id": "dsh-desktop-pet",
       "name": "桌宠",
-      "version": "2.0.0",
-      "description": "住在 DSH-Folk 里的桌宠：可拖动、可互动，会跟着容器状态说话。内嵌默认立绘，支持换图（自动缩放并保留透明通道）与恢复默认。显示位置三档可选（仅网页内 / 仅应用内 / 全局悬浮窗），可调透明度、导入自己的词库，也能接独立 AI 接口聊天。",
+      "version": "2.1.0",
+      "description": "住在 DSH-Folk 里的桌宠：8 组动画逐帧对齐 dsh-pet-luotianyi（呼吸 / 入睡变暗飘 z / 抚摸六帧弹跳 / 气泡弹出 / 粒子上升 / 加载圈），点一下在下方弹一行动作栏（抚摸、喂食、睡觉、换图、聊天、改名）并自动贴边防出屏；抚摸与喂食立刻弹跳 + 5 颗粒子 + 说话，睡觉变暗降饱和，睡着点一下就唤醒。可拖动、会跟着容器状态说话；内嵌默认立绘，支持换图与恢复默认；显示位置三档可选（仅网页内 / 仅应用内 / 全局悬浮窗），可调透明度、导入自己的词库，也能接独立 AI 接口聊天（台词池本地缓存秒回、后台静默补货、失败回退预设）。",
       "author": "DSH-Folk",
       "declaredCaps": [
         "ui.slot",

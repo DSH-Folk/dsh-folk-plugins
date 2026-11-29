@@ -3,19 +3,18 @@ package io.github.dshfolk.minimalshell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,13 +37,27 @@ import me.bmax.apatch.dsh.ext.ShellHost
  * - 其它：把宿主传进来的 hostContent 原样渲染，只在顶部加一条返回栏。
  *
  * 这条界线必须守住。把宿主页面也一起重画的话，用户会失去终端、扩展管理、设置
- * 等全部原生功能 —— 那等于用"极简"把 App 关进一个空房间。
+ * 等全部原生功能 —— 那等于用「极简」把 App 关进一个空房间。
  *
  * ## hostContent 是参数，不是回调
  *
  * ShellContent 的签名是 (ShellHost, @Composable (Modifier) -> Unit) -> Unit。
  * 第二个参数**就是**宿主当前页面的内容，调用它才会渲染出来。它被设计成
  * composable 而不是函数，是为了让我们能决定放在哪、给多大空间。
+ *
+ * ## v2.2 的改动（#9）
+ *
+ * 1. **直接作为主页面**：`currentTab == HOME` 时启动屏**整屏**渲染，宿主首页永远不会
+ *    先闪一下（见下方 hostContent 常驻的说明 —— 那是 navController 的要求，不是视觉妥协：
+ *    NavHost 必须在组合树里，但它被不透明浮层完全盖住）。
+ * 2. **管理页状态提到 [MinimalShellNav]**：侧边悬浮按钮挂在**另一棵组合树**（宿主的
+ *    HOME_CARD 浮层），它够不着这里的局部 state。提到 holder 之后，悬浮按钮和壳内
+ *    顶栏齿轮打开的是**同一个**管理中心。
+ * 3. **物理返回键**：宿主在 `activeShell != null` 分支里调的是
+ *    `rememberTabBackHandler`，它只在「非首页」时拦截。也就是说用户在外壳首页按返回，
+ *    事件交回系统 = finish() = 退回桌面 —— **不是**退回宿主默认首页，符合 #9 的要求。
+ *    这里不额外注册 BackHandler：外壳自己的层级（管理页 / 子页）由悬浮按钮与顶栏负责，
+ *    而再插一个 BackHandler 会与宿主那个抢事件（两个都启用时行为取决于注册顺序）。
  */
 @Composable
 fun MinimalShellScreen(
@@ -54,8 +67,10 @@ fun MinimalShellScreen(
 ) {
     val palette = minimalPalette()
     val currentTab by shellHost.currentTabStates().collectAsStateWithLifecycle()
-    // 直接从 holder 读：用户在配置面板改完，回到 home 立刻生效。
-    val config = remember(currentTab) { MinimalConfigHolder.read() }
+    // 直接读 holder 的状态缓存：用户在配置里改完立刻生效，**不需要**靠切 Tab 触发重读。
+    // （holder 的 cached 是 mutableStateOf，见 MinimalConfigHolder 的 KDoc —— v2.1 那时是
+    //  普通字段，配上 remember(currentTab) 的快照，改完要切一次 Tab 才看得见。）
+    val config = MinimalConfigHolder.read()
 
     // ## 为什么 hostContent 必须**始终**在组合树里
     //
@@ -67,12 +82,24 @@ fun MinimalShellScreen(
     //
     // 第一版写的是 if (HOME) MinimalHome else { ...; hostContent(...) }，
     // 于是 HOME 那一支里 hostContent 完全脱离了组合树 —— NavHost 从未组合，
-    // graph 自然从未初始化。这不是"延迟一帧"的问题，是**永远**没初始化过。
+    // graph 自然从未初始化。这不是「延迟一帧」的问题，是**永远**没初始化过。
     //
-    // 现在改成：NavHost 永远挂在底层，极简启动屏作为浮层盖在它上面。
+    // 现在：NavHost 永远挂在底层，极简启动屏作为不透明浮层盖在它上面。
     // 切到子页面时把浮层收起来，露出下面的宿主页面。
-    // 管理中心是壳内的一层，不占宿主路由：它由 onOpenManager 打开、onBack 关闭。
-    var managerOpen by remember { mutableStateOf(false) }
+
+    // 把导航状态交给 holder（悬浮按钮要读它），外壳撤掉时归位。
+    DisposableEffect(host.id, shellHost) {
+        MinimalShellNav.attach(host.id, shellHost)
+        onDispose { MinimalShellNav.detach(host.id) }
+    }
+    LaunchedEffect(currentTab) {
+        MinimalShellNav.setTab(currentTab)
+        // 用户从管理页点了宿主 tab（或按了宿主返回键）时，管理中心要跟着关掉 ——
+        // 否则会出现「页面已经切走、管理页还盖在上面」。
+        if (currentTab != ExtensionShellTabs.HOME) MinimalShellNav.closeManager()
+    }
+
+    val managerOpen = MinimalShellNav.managerOpen
 
     Box(Modifier.fillMaxSize().background(palette.background)) {
         // 底层：宿主页面树。**永远**在组合树里 —— NavHost 一旦不组合，
@@ -87,24 +114,20 @@ fun MinimalShellScreen(
                         shellHost = shellHost,
                         host = host,
                         palette = palette,
-                        onBack = { managerOpen = false },
-                        onOpenHostTab = { tabId ->
-                            managerOpen = false
-                            shellHost.navigate(tabId)
-                        },
+                        onBack = { MinimalShellNav.closeManager() },
                     )
                 }
             }
 
             currentTab == ExtensionShellTabs.HOME -> {
-                // 启动屏浮层：用不透明底色盖住底层，视觉上就是"只有启动屏"。
+                // 启动屏浮层：用不透明底色盖住底层，视觉上就是「只有启动屏」。
                 Box(Modifier.fillMaxSize().background(palette.background)) {
                     MinimalHome(
                         shellHost = shellHost,
                         host = host,
                         config = config,
                         palette = palette,
-                        onOpenManager = { managerOpen = true },
+                        onOpenManager = { MinimalShellNav.openManager() },
                     )
                 }
             }

@@ -29,9 +29,9 @@ import me.bmax.apatch.dsh.ext.ExtensionUiRegistry
  *
  * | 档位 | 实现 | 权限 | 可见范围 |
  * |---|---|---|---|
- * | [PetDisplay.WEBUI] | `Slot.WEBUI_OVERLAY` | 无 | 仅 dsh 网页内 |
- * | [PetDisplay.HOST] | `Slot.HOME_CARD` 所在的宿主层 | 无 | 宿主 App 内 |
- * | [PetDisplay.OVERLAY] | `UiSeam.showGlobalOverlay` | 悬浮窗权限 | 任何应用之上 |
+ * | [PetDisplay.WEBUI] | Slot.WEBUI_OVERLAY | 无 | 仅 dsh 网页内 |
+ * | [PetDisplay.HOST] | Slot.HOME_CARD 所在的宿主层 | 无 | 宿主 App 内 |
+ * | [PetDisplay.OVERLAY] | UiSeam.showGlobalOverlay | 悬浮窗权限 | 任何应用之上 |
  *
  * 前两档都是往宿主窗口里插内容，不需要权限，但离开 App 就看不见；
  * 第三档是独立系统窗口，能盖在别的应用上，代价是要用户去系统设置里授权。
@@ -41,7 +41,7 @@ import me.bmax.apatch.dsh.ext.ExtensionUiRegistry
  *
  * ## 全局悬浮窗的生命周期
  *
- * 由宿主托管（`UiSeam.showGlobalOverlay` → `GlobalOverlayHost`）。扩展被停用、
+ * 由宿主托管（UiSeam.showGlobalOverlay → GlobalOverlayHost）。扩展被停用、
  * 卸载、或安全模式熔断时，宿主自动摘掉窗口 —— 所以这里**不需要**在 onUnload 里
  * 手动清理，也不该自己起 Service（那会多出一条常驻通知）。
  */
@@ -75,6 +75,24 @@ fun rememberPetImagePicker(host: DshExtensionHost): () -> Unit {
         }
     }
     return { runCatching { launcher.launch("image/*") } }
+}
+
+/**
+ * 按当前配置构造 AI 客户端；没配好就返回 null（调用方一律回退预设词库）。
+ *
+ * 每次调用都新建：PetAiClient 只持有四个不可变字段，复用没有收益，而缓存
+ * 会让"用户刚改了 Base URL / Key"这种情况继续用旧值。
+ */
+internal fun buildAiClient(host: DshExtensionHost, config: PetConfig): PetAiClient? {
+    if (config.speechMode != PetSpeechMode.AI) return null
+    val key = PetConfigHolder.store()?.apiKey.orEmpty()
+    if (key.isBlank() || config.aiBaseUrl.isBlank() || config.aiModel.isBlank()) return null
+    return PetAiClient(
+        baseUrl = config.aiBaseUrl,
+        apiKey = key,
+        model = config.aiModel,
+        systemPrompt = config.aiSystemPrompt,
+    )
 }
 
 class DesktopPetExtension : DshExtension {
@@ -129,8 +147,8 @@ class DesktopPetExtension : DshExtension {
     /**
      * 卸载时的清理。
      *
-     * 全局悬浮窗**不在这里摘** —— 宿主在 `ExtensionEngine.unload` 里按 ownerId
-     * 统一摘（`GlobalOverlayHost.hideAllOf`）。这里再摘一次是多余的，而且不可靠：
+     * 全局悬浮窗**不在这里摘** —— 宿主在 ExtensionEngine.unload 里按 ownerId
+     * 统一摘（GlobalOverlayHost.hideAllOf）。这里再摘一次是多余的，而且不可靠：
      * 安全模式熔断时扩展的 onUnload 根本不会被调用（它压根没加载）。
      */
     override fun onUnload() {
@@ -140,7 +158,7 @@ class DesktopPetExtension : DshExtension {
      * 按配置挂载/摘除全局悬浮窗。
      *
      * 在 onLoad 与配置面板保存后各调一次。做成幂等的：重复调用不会叠窗
-     * （`show` 内部先 hide 同 owner）。
+     * （show 内部先 hide 同 owner）。
      */
     fun syncGlobalOverlay(host: DshExtensionHost) {
         val config = PetConfigHolder.read()
@@ -171,45 +189,27 @@ class DesktopPetExtension : DshExtension {
  */
 @Composable
 private fun GlobalPetContent(host: DshExtensionHost, modifier: Modifier) {
+    // 用可观察状态读配置：用户在面板里改了透明度/尺寸/台词来源后会立刻重组。
     val config = PetConfigHolder.read()
-    var bubble by remember { mutableStateOf<String?>(null) }
     val lexicon = remember { loadLexicon(host) }
-
-    LaunchedEffect(bubble) {
-        if (bubble != null) {
-            delay(4000)
-            bubble = null
-        }
-    }
+    // 与槽位内容同一套：名字必须是可观察状态，否则点「改名」后称呼不会变。
+    var name by remember(host) { mutableStateOf(PetNameHolder.current(host)) }
+    val pickImage = rememberPetImagePicker(host)
 
     // 悬浮窗只包住桌宠本身：Box 不 fillMaxSize，让 WRAP_CONTENT 生效。
     Box(modifier) {
-        val pickImage = rememberPetImagePicker(host)
-        // 「改名」：在候选名字之间轮换，存进 prefs（见 PetNameHolder 的 KDoc）。
-        // 不存进词库文件：词库是"台词池"，名字是"这只宠物的身份" ——
-        // 混在一起的话，用户重新导入词库会把自己起的名字冲掉。
-        val onRename: () -> Unit = remember(host) {
-            {
-                // 没有输入框（悬浮窗里塞一个 TextField 会抢焦点、把桌宠挡住），
-                // 所以「改名」在这里的语义是「在名字候选之间轮换」——
-                // 每次点一下换一个，用户看到喜欢的就停手。
-                //
-                // **必须把新名字说出来**：只写 prefs 的话，界面上没有任何变化，
-                // 用户点完会以为按钮坏了（桌宠不显示名字，无处可看）。
-                val next = PetNameHolder.cycle(host)
-                bubble = "以后叫我" + next + "。"
-            }
-        }
         DesktopPet(
             config = config,
-            bubble = bubble,
-            onInteract = { scene ->
-                bubble = lexicon.pick(scene) ?: scene.label
+            lexicon = lexicon,
+            petName = name,
+            aiClient = { buildAiClient(host, config) },
+            onChangeImage = pickImage,
+            onChangeName = {
+                val next = PetNameHolder.cycle(host)
+                name = next
+                next
             },
             modifier = Modifier,
-            onChangeImage = pickImage,
-            onChat = { bubble = lexicon.pick(PetScene.GREET) ?: PetScene.GREET.label },
-            onRename = onRename,
         )
     }
 }
@@ -237,13 +237,17 @@ fun PetSlotContent(host: DshExtensionHost, slot: PetSlot, modifier: Modifier) {
     }
     if (!matches) return
 
-    var bubble by remember { mutableStateOf<String?>(null) }
     val lexicon = remember { loadLexicon(host) }
+    // 名字用可观察的本地状态：动作条点「改名」后必须立刻重组，否则称呼要等
+    // 下次进页面才变。PetNameHolder 只管持久化，不提供可观察性。
+    var name by remember(host) { mutableStateOf(PetNameHolder.current(host)) }
     val runtime = host.seam.runtime
+    val pickImage = rememberPetImagePicker(host)
 
     // 状态联动：容器启动/就绪时冒一句。
     // 用 RuntimeSeam.observe 而不是 EventSeam —— 后者在 3.0.10 之前从未 emit 过，
     // 而 observe 是纯本地的 StateFlow 订阅，不依赖宿主是否记得发事件。
+    var runtimeBubble by remember { mutableStateOf<String?>(null) }
     DisposableEffect(config.reactToRuntime) {
         if (!config.reactToRuntime) return@DisposableEffect onDispose { }
         var lastRunning: Boolean? = null
@@ -252,48 +256,36 @@ fun PetSlotContent(host: DshExtensionHost, slot: PetSlot, modifier: Modifier) {
             lastRunning = s.running
             if (prev == null) return@observe
             if (prev != s.running) {
-                bubble = if (s.running) "容器起来了。" else "容器停了。"
+                runtimeBubble = if (s.running) "容器起来了。" else "容器停了。"
             }
         }
         onDispose { unsubscribe() }
     }
 
-    // 闲置冒泡
-    LaunchedEffect(config.idleBubbleSeconds) {
-        val seconds = config.idleBubbleSeconds
-        if (seconds <= 0) return@LaunchedEffect
-        while (true) {
-            delay(seconds * 1000L)
-            lexicon.pick(PetScene.IDLE)?.let { bubble = it }
-        }
-    }
-
-    // 气泡几秒后自动消失
-    LaunchedEffect(bubble) {
-        if (bubble != null) {
+    // 宿主状态那句话 4 秒后自动消失（与原版 showBubble 的默认时长一致）。
+    LaunchedEffect(runtimeBubble) {
+        if (runtimeBubble != null) {
             delay(4000)
-            bubble = null
+            runtimeBubble = null
         }
     }
 
     Box(modifier.fillMaxSize()) {
-        val pickImage = rememberPetImagePicker(host)
-        val onRename: () -> Unit = remember(host) {
-            {
-                // 与悬浮窗那条同一套：轮换 + 立刻说出来（见 GlobalPetContent 的说明）。
-                bubble = "以后叫我" + PetNameHolder.cycle(host) + "。"
-            }
-        }
         DesktopPet(
             config = config,
-            bubble = bubble,
-            onInteract = { scene ->
-                bubble = lexicon.pick(scene) ?: scene.label
-            },
-            modifier = Modifier,
+            lexicon = lexicon,
+            petName = name,
+            aiClient = { buildAiClient(host, config) },
             onChangeImage = pickImage,
-            onChat = { bubble = lexicon.pick(PetScene.GREET) ?: PetScene.GREET.label },
-            onRename = onRename,
+            onChangeName = {
+                val next = PetNameHolder.cycle(host)
+                name = next
+                next
+            },
+            // 宿主状态联动的那句话走独立字段：它不属于词库场景，也不该占用 AI 台词池。
+            // 两条来源塞进同一个字段会出现"容器启动的提示把抚摸的台词顶掉"这种竞态。
+            noticeBubble = runtimeBubble,
+            modifier = Modifier,
         )
     }
 }
