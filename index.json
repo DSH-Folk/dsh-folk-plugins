@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/DSH-Folk/dsh-folk-plugins",
-  "generatedAt": "2026-11-29T02:42:44Z",
+  "generatedAt": "2026-11-29T03:00:13Z",
   "extensions": [
     {
       "id": "dsh-browser-bridge",
       "name": "浏览器桥",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "让容器里的 dsh 通过 DevTools 协议操作应用内的浏览器：读页面、执行 JS、截屏。启用后自动打开浏览器模式与调试通道，把 dsh-browser 命令装进容器，并让 Agent 知道这个命令怎么用。",
       "author": "DSH-Folk",
       "declaredCaps": [
@@ -14,9 +14,9 @@
         "host:browser-mode"
       ],
       "minApi": 1,
-      "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-browser-bridge-v1.2.0/dsh-browser-bridge-1.2.0.dshx",
-      "sha256": "9f43ec04ef8ee6cc70e8a690d5fc5847bb43a51c00d2a9f7a75feb3f5acc9968",
-      "sizeBytes": 8257
+      "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-browser-bridge-v1.3.0/dsh-browser-bridge-1.3.0.dshx",
+      "sha256": "1cd31cd48bc2fd7a14559b34081a6349b6215fb83997cbb6be1b1ee15924909a",
+      "sizeBytes": 11669
     },
     {
       "id": "dsh-minimal-shell",
@@ -30,7 +30,7 @@
       ],
       "minApi": 1,
       "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-minimal-shell-v2.1.0/dsh-minimal-shell-2.1.0.dshx",
-      "sha256": "d0e5d7137a7f64be104369c167272f6cfd6e5e9e7c3324ce1c42e382e74b009e",
+      "sha256": "6838d478e7be26ccec9bed3be6bfb7280da28b5205ff021cda9314b8dc01aa56",
       "sizeBytes": 137789
     },
     {
@@ -45,7 +45,7 @@
       ],
       "minApi": 1,
       "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-desktop-pet-v2.0.0/dsh-desktop-pet-2.0.0.dshx",
-      "sha256": "4e6524ffde5d1392910b0842c38343ee7bb540c95435ccf8c69c004f1e5c5abc",
+      "sha256": "ea04cc616b141fb3aff8272693ff86bf5f4699e705b4030faadcf784167dc2f6",
       "sizeBytes": 166198
     }
   ]
