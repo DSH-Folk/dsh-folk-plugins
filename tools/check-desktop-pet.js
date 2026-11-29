@@ -293,5 +293,59 @@ if (entry) {
   ok(placeholder || filled, 'sha256/sizeBytes 要么是空占位、要么是 64 位哈希 + 正数大小（不能是半填状态）');
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 缓动模型：逐关键帧区间生效，不是整条时间轴
+//
+// 这是本项最大的缺陷，而上面 104 条断言**全部钉的是关键帧数值** ——
+// 参数一个没错，形状却完全不同，门禁看不见。
+//
+// CSS 的 animation-timing-function 是**逐关键帧段**生效的（0%→50% 走一遍缓动，
+// 50%→100% 再走一遍）。第一版把缓动套在整体 t 上，实测：
+//   happy t=0.18 → -9.03dp（CSS: -18.00dp，差一半）
+//   zzz   透明度 t=0.30 → 0.468（CSS: 0.871）
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── 缓动模型 ──');
+{
+  const A = ANIM; // 文件顶部已读过 PetAnimation.kt
+
+  // Keyframes 必须接受 easing 参数
+  ok(/internal class Keyframes\(/.test(A) && /private val easing: Easing/.test(A),
+    'Keyframes 接受 easing 参数（缓动属于关键帧曲线，不属于调用方）');
+
+  // at() 内部必须对区间比例做缓动
+  // 不能用 indexOf('fun at(t: Float): Float') —— Easing 里也有同名方法，
+  // indexOf 命中的是**第一个**（Easing 那个），于是断言看错了函数体。
+  // 从 Keyframes 类的位置往后找。
+  const kfAt = A.indexOf('internal class Keyframes(');
+  const atAt = kfAt >= 0 ? A.indexOf('fun at(t: Float): Float', kfAt) : -1;
+  const atBody = atAt >= 0 ? A.slice(atAt, atAt + 700) : '';
+  ok(/val eased = easing\.at\(k\)/.test(atBody),
+    'Keyframes.at() 对**区间比例 k** 做缓动（这是 CSS 的真实语义）');
+  ok(/values\[i - 1\] \+ \(values\[i\] - values\[i - 1\]\) \* eased/.test(atBody),
+    '插值用的是缓动后的比例（不是原始 k）');
+
+  // petAnimFrame 不能再对整体 t 缓动 —— 那会变成「缓动的缓动」
+  const pfAt = A.indexOf('internal fun petAnimFrame(');
+  const pfBody = pfAt >= 0 ? A.slice(pfAt, pfAt + 400) : '';
+  ok(!/anim\.easing\.at\(t/.test(pfBody),
+    'petAnimFrame 不对整体 t 缓动（否则是缓动的缓动，形状更偏）');
+  ok(/val e = t\.coerceIn\(0f, 1f\)/.test(pfBody), 'petAnimFrame 直接用线性 t');
+
+  // zzz / rise 同样
+  const zAt = A.indexOf('internal fun petZzzFrame(');
+  const zBody = zAt >= 0 ? A.slice(zAt, zAt + 400) : '';
+  ok(zBody.length > 0 && !/ZZZ\.easing\.at\(t/.test(zBody),
+    'zzz 不对整体 t 缓动（它有 0/40%/100% 三帧，整体缓动会削平 40% 的峰值）');
+
+  const rAt = A.indexOf('internal fun petRiseFrame(');
+  const rBody = rAt >= 0 ? A.slice(rAt, rAt + 500) : '';
+  ok(rBody.length > 0 && !/RISE\.easing\.at\(t/.test(rBody),
+    'rise 不对整体 t 缓动（它有 0/12%/100% 三帧）');
+  // dx / rot 必须走独立的位移曲线，不能拿 alpha 的缓动值去乘 ——
+  // 那会跟着 12% 的透明度峰值走，位移在中段突然加速。
+  ok(/RISE_TRAVEL\.at\(p\)/.test(rBody), 'rise 的 dx/rot 走独立位移曲线 RISE_TRAVEL');
+  ok(!/particle\.dxDp \* e\b/.test(rBody), 'dx 没有拿整体缓动值去乘');
+}
+
 console.log('\n' + (failed === 0 ? '全部通过（' + total + ' 项）' : failed + ' / ' + total + ' 项失败'));
 process.exit(failed === 0 ? 0 : 1);

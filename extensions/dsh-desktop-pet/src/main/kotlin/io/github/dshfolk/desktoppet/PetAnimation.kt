@@ -131,7 +131,23 @@ internal fun cubicBezier(x1: Float, y1: Float, x2: Float, y2: Float, t: Float): 
  * 用「每属性一条曲线」建模才能表达这件事；用一个"帧列表 + 缺省继承"的模型
  * 会在这种地方悄悄算错。
  */
-internal class Keyframes(private val stops: FloatArray, private val values: FloatArray) {
+internal class Keyframes(
+    private val stops: FloatArray,
+    private val values: FloatArray,
+    /**
+     * 缓动作用于**每个关键帧区间**，而不是整条时间轴。
+     *
+     * ## 这是 CSS 的真实语义，也是本项第一版写错的地方
+     *
+     * `animation-timing-function` 在 CSS 里是**逐关键帧段**生效的：从 0% 到 50%
+     * 这一段自己走一遍 ease-in-out，50% 到 100% 再走一遍。整条序列并不共用一条缓动曲线。
+     *
+     * 第一版把缓动套在整体 t 上（`easing.at(t)` 之后再线性取帧），结果：
+     * happy 在 t=0.18 处算出 -9.03dp，而 CSS 是 -18.00dp（差一半）；
+     * zzz 透明度在 t=0.30 处 0.468 vs 0.871。**参数一个没错，形状完全不同。**
+     */
+    private val easing: Easing = Easing.LINEAR,
+) {
     init {
         require(stops.size == values.size) { "关键帧的停靠点与取值数量必须一致" }
         require(stops.size >= 2) { "至少需要两个关键帧" }
@@ -145,8 +161,11 @@ internal class Keyframes(private val stops: FloatArray, private val values: Floa
             if (p <= stops[i]) {
                 val t0 = stops[i - 1]
                 val t1 = stops[i]
+                // 区间内的归一化位置 → 缓动 → 插值。
+                // 缓动在这里做（而不是在调用方对整条 t 做）是 CSS 的真实语义。
                 val k = if (t1 <= t0) 1f else (p - t0) / (t1 - t0)
-                return values[i - 1] + (values[i] - values[i - 1]) * k
+                val eased = easing.at(k)
+                return values[i - 1] + (values[i] - values[i - 1]) * eased
             }
         }
         return values.last()
@@ -183,6 +202,8 @@ private val ZZZ_Y = Keyframes(floatArrayOf(0f, 1f), floatArrayOf(4f, -8f))
 private val RISE_ALPHA = Keyframes(floatArrayOf(0f, 0.12f, 1f), floatArrayOf(0f, 1f, 0f))
 private val RISE_Y = Keyframes(floatArrayOf(0f, 1f), floatArrayOf(0f, -58f))
 private val RISE_S = Keyframes(floatArrayOf(0f, 1f), floatArrayOf(0.6f, 0.7f))
+/** dx / rot 的位移比例：CSS 里只在 100% 帧写，等价于 0→1 的两帧曲线。 */
+private val RISE_TRAVEL = Keyframes(floatArrayOf(0f, 1f), floatArrayOf(0f, 1f), PetAnim.RISE.easing)
 
 /** 一次抚摸/喂食并发几颗粒子（原版 client.js:489 的 for i<5）。 */
 internal const val BURST_COUNT = 5
@@ -232,7 +253,9 @@ data class PetAnimFrame(
  * @param t 0→1 的**线性**进度（缓动在这里做，不要在 tween 里再做一次）。
  */
 internal fun petAnimFrame(anim: PetAnim, t: Float): PetAnimFrame {
-    val e = anim.easing.at(t.coerceIn(0f, 1f))
+    // **不对整体 t 做缓动** —— 缓动在 Keyframes.at() 里逐区间做（CSS 语义）。
+    // 这里再套一次会变成「缓动的缓动」，形状更偏。
+    val e = t.coerceIn(0f, 1f)
     return when (anim) {
         // 呼吸 + 轻微摇摆。原版 idle 的 rotate 是关键视觉：只有上下浮动会像"电梯"。
         PetAnim.IDLE -> PetAnimFrame(
@@ -351,8 +374,10 @@ internal data class PetZzzFrame(val alpha: Float, val offsetYDp: Float)
 
 /** zzz 文字的关键帧：opacity 0→1(40%)→0，y +4dp→-8dp 跨全程。 */
 internal fun petZzzFrame(t: Float): PetZzzFrame {
-    val e = PetAnim.ZZZ.easing.at(t.coerceIn(0f, 1f))
-    return PetZzzFrame(alpha = ZZZ_ALPHA.at(e), offsetYDp = ZZZ_Y.at(e))
+    // 缓动在 Keyframes.at() 里逐区间做（CSS 语义：`animation-timing-function` 逐关键帧段生效）。
+    // zzz 有 3 帧（0% / 40% / 100%），整体缓动会把 40% 那个峰值削平 —— 实测透明度差 0.40。
+    val p = t.coerceIn(0f, 1f)
+    return PetZzzFrame(alpha = ZZZ_ALPHA.at(p), offsetYDp = ZZZ_Y.at(p))
 }
 
 /**
@@ -407,13 +432,17 @@ internal data class PetRiseFrame(
  * 0% 没有写 → 起点是 0，整条时间轴上线性插到 dx。旋转同理。
  */
 internal fun petRiseFrame(t: Float, particle: RiseParticle): PetRiseFrame {
-    val e = PetAnim.RISE.easing.at(t.coerceIn(0f, 1f))
+    val p = t.coerceIn(0f, 1f)
+    // dx / rot 在 CSS 里**只写在 100% 帧上**（0% 没有 → 起点 0），所以它们等价于
+    // 一条 0→目标值的两帧曲线。用 RISE_EASE 两帧 Keyframes 求值，而不是拿 alpha 的
+    // 缓动值去乘 —— 后者会跟着 12% 那个透明度峰值走，位移在中段突然加速。
+    val travel = RISE_TRAVEL.at(p)
     return PetRiseFrame(
-        alpha = RISE_ALPHA.at(e),
-        offsetXDp = particle.dxDp * e,
-        offsetYDp = RISE_Y.at(e),
-        scale = RISE_S.at(e),
-        rotationDeg = particle.rotDeg * e,
+        alpha = RISE_ALPHA.at(p),
+        offsetXDp = particle.dxDp * travel,
+        offsetYDp = RISE_Y.at(p),
+        scale = RISE_S.at(p),
+        rotationDeg = particle.rotDeg * travel,
     )
 }
 
