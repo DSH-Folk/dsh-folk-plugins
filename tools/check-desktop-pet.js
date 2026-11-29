@@ -309,7 +309,7 @@ console.log('\n── 缓动模型 ──');
   const A = ANIM; // 文件顶部已读过 PetAnimation.kt
 
   // Keyframes 必须接受 easing 参数
-  ok(/internal class Keyframes\(/.test(A) && /private val easing: Easing/.test(A),
+  ok(/internal class Keyframes\(/.test(A) && /private val easing: PetEasing/.test(A),
     'Keyframes 接受 easing 参数（缓动属于关键帧曲线，不属于调用方）');
 
   // at() 内部必须对区间比例做缓动

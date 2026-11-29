@@ -146,7 +146,7 @@ internal class Keyframes(
      * happy 在 t=0.18 处算出 -9.03dp，而 CSS 是 -18.00dp（差一半）；
      * zzz 透明度在 t=0.30 处 0.468 vs 0.871。**参数一个没错，形状完全不同。**
      */
-    private val easing: Easing = Easing.LINEAR,
+    private val easing: PetEasing = PetEasing.LINEAR,
 ) {
     init {
         require(stops.size == values.size) { "关键帧的停靠点与取值数量必须一致" }
