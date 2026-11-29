@@ -48,12 +48,24 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun PetConfigPanel(
     onDisplayChanged: (PetDisplay) -> Unit = {},
+    /**
+     * 当前名字 / 改名回调。
+     *
+     * 用回调而不是直接传 `DshExtensionHost`：这个面板是**纯 UI**，它不该知道
+     * 扩展宿主的存在（那会让它在预览、测试里都要造一个 host）。名字的存取归
+     * [PetNameHolder]，由 [DesktopPetExtension] 注入。
+     */
+    currentName: String = PetNameHolder.CANDIDATES.first(),
+    onRename: (String) -> Unit = {},
 ) {
     var config by remember { mutableStateOf(PetConfigHolder.read()) }
     val store = PetConfigHolder.store()
     var apiKey by remember { mutableStateOf(store?.apiKey.orEmpty()) }
     var lexiconStatus by remember { mutableStateOf<String?>(null) }
     var imageStatus by remember { mutableStateOf<String?>(null) }
+    // 名字：受控输入。空串时显示为空，让用户能整体删掉重写；
+    // 落库时 PetNameHolder.set 会把空串当作"恢复默认"。
+    var petName by remember { mutableStateOf(currentName) }
 
     // 换图：与桌宠动作条走同一套处理（PetImageStore）。
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -242,6 +254,22 @@ fun PetConfigPanel(
                 persist(config.copy(speechMode = PetSpeechMode.AI))
             }
         }
+
+        Spacer(Modifier.height(16.dp))
+        SectionTitle("名字")
+        OutlinedTextField(
+            value = petName,
+            onValueChange = {
+                petName = it
+                // 边打边落库：这个面板没有"保存"按钮，用户不会知道什么时候生效。
+                // 空串交给 PetNameHolder.set 处理（它会删掉键、回到默认名）。
+                onRename(it)
+            },
+            label = { Text("桌宠的名字") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Hint("动作条上的「改名」会在几个候选名字之间轮换；想用任意名字就在这里填。留空恢复默认。")
         Hint("预设词库零消耗、即时响应。AI 模式需要下面的接口配置，失败时自动回退预设。")
 
         if (config.speechMode == PetSpeechMode.AI) {

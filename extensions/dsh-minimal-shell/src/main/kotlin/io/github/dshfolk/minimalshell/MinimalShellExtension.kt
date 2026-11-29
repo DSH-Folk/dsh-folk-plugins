@@ -20,32 +20,59 @@ import me.bmax.apatch.dsh.ext.ExtensionUiRegistry
  * 容器启动要十几秒到几十秒。这段时间如果只显示一个转圈，用户无法判断"是在正常推进
  * 还是卡住了"，于是会杀掉重来。滚动日志让人看见它确实在动 —— 这比任何进度条都有说服力。
  *
- * 日志来自 [me.bmax.apatch.dsh.ext.seam.RuntimeSeam.observeLogs]（宿主 3.0.9 起提供），
- * 进页面时先用 recentLogs 铺底，再订阅增量，于是中途切回来也不会从半截开始。
+ * 日志来自 [me.bmax.apatch.dsh.ext.seam.RuntimeSeam.observeLogs]，进页面时先用
+ * recentLogs 铺底，再订阅增量，于是中途切回来也不会从半截开始。
  */
 class MinimalShellExtension : DshExtension {
 
     override fun onLoad(host: DshExtensionHost) {
         // 先绑定配置存储：外壳与配置面板都会读它，晚绑定会读到默认值。
         MinimalConfigHolder.attach(host)
+
         ExtensionUiRegistry.registerShell(host.id) { shellHost, hostContent ->
             MinimalShellScreen(shellHost, host, hostContent)
         }
-        // 配置面板（扩展页里那个入口）只给一句指路：真正的管理界面在壳自己的齿轮里。
-        // 两边各做一套开关的话，用户不知道该信哪个 —— 而且改了一边另一边不刷新。
-        ExtensionUiRegistry.registerConfigPanel(host.id, "极简启动壳") {
-            ShellConfigPointer()
+
+        // 配置页走 registerConfigPage（整页），而不是 v2.0 的 registerConfigPanel（底部弹层）。
+        //
+        // ## 为什么换
+        //
+        // 这个壳的配置项已经从「三个开关」长到「启动行为 / 外观 / 关于」三组，还有服务操作
+        // 与运行时信息。弹层的高度上限 + 不能有自己的顶栏 + 滚动与宿主手势打架，三样都在
+        // 拖后腿 —— 而 ExtensionUiRegistry.ConfigPanel.fullPage 这个开关就是为这种情况加的。
+        //
+        // ## 换过去还白拿到一个能力
+        //
+        // registerConfigPage 会同时把内容注册成一个通用页面（id = configPageId(id)），
+        // 所以壳自己也能 navigate 过去，而宿主点扩展卡片上的「配置」走的也是同一条路由 ——
+        // 两边渲染的是**同一个 composable**，不会出现「从卡片进来和从壳进来长得不一样」。
+        //
+        // 注意：整页路径下宿主给的是裸 Box，滚动得自己加 —— 所以滚动放在
+        // MinimalConfigPage 这个整页专用包装里，而共用的 MinimalConfigContent 本体不带
+        // 滚动。两处都用同一个本体，界面因此不会分叉。
+        ExtensionUiRegistry.registerConfigPage(host.id, "极简启动壳") {
+            MinimalConfigPage(minimalPalette())
         }
-        host.log("极简启动壳已加载")
+
+        host.log("极简启动壳已加载 v" + VERSION)
     }
 
     /**
      * 卸载时什么都不用做。
      *
-     * `registerShell` / `registerConfigPanel` 的注册项由宿主在卸载时按 extensionId
+     * registerShell / registerConfigPage 的注册项由宿主在卸载时按 extensionId
      * 统一收回（见 ExtensionUiRegistry.unregisterAll），这里再手动清一遍是多余的，
      * 而且容易漏掉某个注册点 —— 漏掉的那个会让扩展"卸载了但界面还占着"。
      */
     override fun onUnload() {
+    }
+
+    companion object {
+        /**
+         * 扩展版本。与 manifest.json 的 version **必须一致** —— 这里只用于界面显示
+         * （设置页「关于」那一行），版本的真源是 manifest（CI 从它读 tag 与包名）。
+         * 两边对不上时以 manifest 为准；这条注释就是提醒改一处要改两处。
+         */
+        const val VERSION = "2.1.0"
     }
 }

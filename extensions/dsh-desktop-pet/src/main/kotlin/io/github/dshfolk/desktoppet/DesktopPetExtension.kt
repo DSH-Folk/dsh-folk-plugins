@@ -109,6 +109,14 @@ class DesktopPetExtension : DshExtension {
                     // 不必等他退出设置页再重进。
                     syncGlobalOverlay(host)
                 },
+                // 名字的存取归 PetNameHolder（它需要 host 拿 prefs），面板只管显示与输入。
+                currentName = PetNameHolder.current(host),
+                onRename = { name ->
+                    PetNameHolder.set(host, name)
+                    // 改完立刻让悬浮窗上的称呼跟着变 —— 否则用户输入完看不到任何反馈，
+                    // 会以为没生效（与动作条那条「必须把新名字说出来」同一个道理）。
+                    syncGlobalOverlay(host)
+                },
             )
         }
 
@@ -177,6 +185,21 @@ private fun GlobalPetContent(host: DshExtensionHost, modifier: Modifier) {
     // 悬浮窗只包住桌宠本身：Box 不 fillMaxSize，让 WRAP_CONTENT 生效。
     Box(modifier) {
         val pickImage = rememberPetImagePicker(host)
+        // 「改名」：在候选名字之间轮换，存进 prefs（见 PetNameHolder 的 KDoc）。
+        // 不存进词库文件：词库是"台词池"，名字是"这只宠物的身份" ——
+        // 混在一起的话，用户重新导入词库会把自己起的名字冲掉。
+        val onRename: () -> Unit = remember(host) {
+            {
+                // 没有输入框（悬浮窗里塞一个 TextField 会抢焦点、把桌宠挡住），
+                // 所以「改名」在这里的语义是「在名字候选之间轮换」——
+                // 每次点一下换一个，用户看到喜欢的就停手。
+                //
+                // **必须把新名字说出来**：只写 prefs 的话，界面上没有任何变化，
+                // 用户点完会以为按钮坏了（桌宠不显示名字，无处可看）。
+                val next = PetNameHolder.cycle(host)
+                bubble = "以后叫我" + next + "。"
+            }
+        }
         DesktopPet(
             config = config,
             bubble = bubble,
@@ -185,6 +208,8 @@ private fun GlobalPetContent(host: DshExtensionHost, modifier: Modifier) {
             },
             modifier = Modifier,
             onChangeImage = pickImage,
+            onChat = { bubble = lexicon.pick(PetScene.GREET) ?: PetScene.GREET.label },
+            onRename = onRename,
         )
     }
 }
@@ -252,6 +277,13 @@ fun PetSlotContent(host: DshExtensionHost, slot: PetSlot, modifier: Modifier) {
     }
 
     Box(modifier.fillMaxSize()) {
+        val pickImage = rememberPetImagePicker(host)
+        val onRename: () -> Unit = remember(host) {
+            {
+                // 与悬浮窗那条同一套：轮换 + 立刻说出来（见 GlobalPetContent 的说明）。
+                bubble = "以后叫我" + PetNameHolder.cycle(host) + "。"
+            }
+        }
         DesktopPet(
             config = config,
             bubble = bubble,
@@ -259,6 +291,9 @@ fun PetSlotContent(host: DshExtensionHost, slot: PetSlot, modifier: Modifier) {
                 bubble = lexicon.pick(scene) ?: scene.label
             },
             modifier = Modifier,
+            onChangeImage = pickImage,
+            onChat = { bubble = lexicon.pick(PetScene.GREET) ?: PetScene.GREET.label },
+            onRename = onRename,
         )
     }
 }
