@@ -263,11 +263,31 @@ ok(MANIFEST.id === 'dsh-desktop-pet', 'manifest id 正确');
 const entry = (INDEX.extensions || []).find((e) => e.id === 'dsh-desktop-pet');
 ok(!!entry, 'index.json 里有 dsh-desktop-pet 条目');
 if (entry) {
-  ok(entry.version === MANIFEST.version, 'index.json 版本与 manifest 一致（' + entry.version + '）');
-  ok(
-    typeof entry.downloadUrl === 'string' && entry.downloadUrl.indexOf('dsh-desktop-pet-' + MANIFEST.version + '.dshx') >= 0,
-    'downloadUrl 指向 ' + MANIFEST.version + ' 的产物',
-  );
+  // index.json 的 version/downloadUrl/sha256/sizeBytes 是**产物事实**，由 CI 的
+  // 「回填 index.json」job 在 release 后写入，不是手填的。
+  //
+  // 所以这里允许两种合法状态：
+  //  1. 与 manifest 一致（CI 已回填）—— 完整校验产物字段
+  //  2. 落后于 manifest（刚抬版本、还没走 CI）—— 只要求它自洽，不要求指向新版本
+  //
+  // **不能要求「必须一致」**：那会让每次抬版本后的第一次 CI 必然红，
+  // 而红的原因是流程正常、代码没问题 —— 那是最消耗信任的一类假红。
+  const sameVersion = entry.version === MANIFEST.version;
+  if (sameVersion) {
+    ok(
+      typeof entry.downloadUrl === 'string' &&
+        entry.downloadUrl.indexOf('dsh-desktop-pet-' + MANIFEST.version + '.dshx') >= 0,
+      'index.json 版本与 manifest 一致，且 downloadUrl 指向该版本产物',
+    );
+  } else {
+    // 落后态：downloadUrl 必须指向**它自己声明的那个版本**，不能张冠李戴。
+    ok(
+      typeof entry.downloadUrl === 'string' &&
+        entry.downloadUrl.indexOf('dsh-desktop-pet-' + entry.version + '.dshx') >= 0,
+      'index.json 落后于 manifest（' + entry.version + ' < ' + MANIFEST.version +
+        '），downloadUrl 与它自己声明的版本自洽',
+    );
+  }
   const placeholder = entry.sha256 === '' && entry.sizeBytes === 0;
   const filled = typeof entry.sha256 === 'string' && entry.sha256.length === 64 && entry.sizeBytes > 0;
   ok(placeholder || filled, 'sha256/sizeBytes 要么是空占位、要么是 64 位哈希 + 正数大小（不能是半填状态）');
