@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/DSH-Folk/dsh-folk-plugins",
-  "generatedAt": "2026-11-29T08:32:07Z",
+  "generatedAt": "2026-11-29T08:53:59Z",
   "extensions": [
     {
       "id": "dsh-browser-bridge",
@@ -15,13 +15,13 @@
       ],
       "minApi": 1,
       "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-browser-bridge-v1.4.0/dsh-browser-bridge-1.4.0.dshx",
-      "sha256": "2d70371da52404bbaf9bd2e69945a954b275e60cf3eb72c3cbb1b2e979675cca",
+      "sha256": "65b5c394f33005c2e71a9f1a560952a154ebc92c0bc061553b10c9ebf9895758",
       "sizeBytes": 15368
     },
     {
       "id": "dsh-minimal-shell",
       "name": "极简启动壳",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "description": "把外壳换成一块极简启动屏（对齐 SillyDroid）：点开自动拉起容器，实时滚动显示启动日志，就绪后自动进入对话。扩展 / 插件 / 用户脚本三个管理页与完整设置（端口、运行时、下载源、浏览器、外观、备份）全部在壳内自实现，不再跳宿主页面；另有可拖动、自动贴边的侧边悬浮返回/管理按钮，进了网页也能一键回来。",
       "author": "DSH-Folk",
       "declaredCaps": [
@@ -30,14 +30,14 @@
         "ui.slot"
       ],
       "minApi": 1,
-      "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-minimal-shell-v2.1.0/dsh-minimal-shell-2.1.0.dshx",
-      "sha256": "5599563286a3871e849cdc88766aafae6ef35df8843ec5d518d5a10e0ff89152",
-      "sizeBytes": 137789
+      "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-minimal-shell-v2.2.0/dsh-minimal-shell-2.2.0.dshx",
+      "sha256": "828b84152e33c02f0c50d918088e2e391b4e3844f005bed3c146f3b7d9bb86a6",
+      "sizeBytes": 192482
     },
     {
       "id": "dsh-desktop-pet",
       "name": "桌宠",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "description": "住在 DSH-Folk 里的桌宠：8 组动画逐帧对齐 dsh-pet-luotianyi（呼吸 / 入睡变暗飘 z / 抚摸六帧弹跳 / 气泡弹出 / 粒子上升 / 加载圈），点一下在下方弹一行动作栏（抚摸、喂食、睡觉、换图、聊天、改名）并自动贴边防出屏；抚摸与喂食立刻弹跳 + 5 颗粒子 + 说话，睡觉变暗降饱和，睡着点一下就唤醒。可拖动、会跟着容器状态说话；内嵌默认立绘，支持换图与恢复默认；显示位置三档可选（仅网页内 / 仅应用内 / 全局悬浮窗），可调透明度、导入自己的词库，也能接独立 AI 接口聊天（台词池本地缓存秒回、后台静默补货、失败回退预设）。",
       "author": "DSH-Folk",
       "declaredCaps": [
@@ -45,9 +45,9 @@
         "ui.config"
       ],
       "minApi": 1,
-      "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-desktop-pet-v2.0.0/dsh-desktop-pet-2.0.0.dshx",
-      "sha256": "1aca8fba57ed06db81a5980010c8080064738fb5273f0262c8d2384e34872188",
-      "sizeBytes": 166198
+      "downloadUrl": "https://github.com/DSH-Folk/dsh-folk-plugins/releases/download/ext-dsh-desktop-pet-v2.1.0/dsh-desktop-pet-2.1.0.dshx",
+      "sha256": "810e2430aa2e29113f3cb0a27f1cee3e1e18141c14e0b1a1ef8247162c6572be",
+      "sizeBytes": 207210
     }
   ]
 }
